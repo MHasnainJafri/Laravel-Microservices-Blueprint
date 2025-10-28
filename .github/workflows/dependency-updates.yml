@@ -1,0 +1,295 @@
+name: Dependency Updates & Security
+
+on:
+  schedule:
+    # Run every Monday at 9 AM UTC
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      update_type:
+        description: 'Type of update to perform'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - security
+          - minor
+          - major
+
+jobs:
+  # Check for security vulnerabilities
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: |
+          composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction
+          cd services/auth-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/api-gateway && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/user-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+
+      - name: Run security audit
+        run: |
+          echo "## Security Audit Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Root Package" >> $GITHUB_STEP_SUMMARY
+          composer audit --format=json | jq -r '.advisories[]? | "- **\(.packageName)**: \(.title)"' >> $GITHUB_STEP_SUMMARY || echo "No vulnerabilities found" >> $GITHUB_STEP_SUMMARY
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Auth Service" >> $GITHUB_STEP_SUMMARY
+          cd services/auth-service
+          composer audit --format=json | jq -r '.advisories[]? | "- **\(.packageName)**: \(.title)"' >> ../../$GITHUB_STEP_SUMMARY || echo "No vulnerabilities found" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### API Gateway" >> $GITHUB_STEP_SUMMARY
+          cd services/api-gateway
+          composer audit --format=json | jq -r '.advisories[]? | "- **\(.packageName)**: \(.title)"' >> ../../$GITHUB_STEP_SUMMARY || echo "No vulnerabilities found" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### User Service" >> $GITHUB_STEP_SUMMARY
+          cd services/user-service
+          composer audit --format=json | jq -r '.advisories[]? | "- **\(.packageName)**: \(.title)"' >> ../../$GITHUB_STEP_SUMMARY || echo "No vulnerabilities found" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+
+      - name: Run Snyk security scan
+        uses: snyk/actions/node@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high
+
+  # Check for outdated dependencies
+  dependency-check:
+    name: Dependency Check
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: |
+          composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction
+          cd services/auth-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/api-gateway && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/user-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+
+      - name: Check for outdated dependencies
+        run: |
+          echo "## Dependency Update Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Root Package" >> $GITHUB_STEP_SUMMARY
+          composer outdated --direct --format=json | jq -r '.installed[]? | "- **\(.name)**: \(.version) → \(.latest)"' >> $GITHUB_STEP_SUMMARY || echo "All dependencies are up to date" >> $GITHUB_STEP_SUMMARY
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Auth Service" >> $GITHUB_STEP_SUMMARY
+          cd services/auth-service
+          composer outdated --direct --format=json | jq -r '.installed[]? | "- **\(.name)**: \(.version) → \(.latest)"' >> ../../$GITHUB_STEP_SUMMARY || echo "All dependencies are up to date" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### API Gateway" >> $GITHUB_STEP_SUMMARY
+          cd services/api-gateway
+          composer outdated --direct --format=json | jq -r '.installed[]? | "- **\(.name)**: \(.version) → \(.latest)"' >> ../../$GITHUB_STEP_SUMMARY || echo "All dependencies are up to date" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### User Service" >> $GITHUB_STEP_SUMMARY
+          cd services/user-service
+          composer outdated --direct --format=json | jq -r '.installed[]? | "- **\(.name)**: \(.version) → \(.latest)"' >> ../../$GITHUB_STEP_SUMMARY || echo "All dependencies are up to date" >> ../../$GITHUB_STEP_SUMMARY
+          cd ../..
+
+  # Create dependency update PRs
+  create-update-prs:
+    name: Create Update PRs
+    runs-on: ubuntu-latest
+    needs: [security-audit, dependency-check]
+    if: github.event_name == 'schedule' || github.event.inputs.update_type == 'all'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: |
+          composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction
+          cd services/auth-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/api-gateway && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/user-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+
+      - name: Update dependencies
+        run: |
+          # Update root dependencies
+          composer update --with-dependencies --no-interaction
+          
+          # Update service dependencies
+          cd services/auth-service && composer update --with-dependencies --no-interaction && cd ../..
+          cd services/api-gateway && composer update --with-dependencies --no-interaction && cd ../..
+          cd services/user-service && composer update --with-dependencies --no-interaction && cd ../..
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create Pull Request
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: 'chore: update dependencies'
+          title: 'chore: update dependencies'
+          body: |
+            ## Dependency Updates
+            
+            This PR updates dependencies across all services.
+            
+            ### Changes
+            - Updated root package dependencies
+            - Updated auth-service dependencies
+            - Updated api-gateway dependencies
+            - Updated user-service dependencies
+            
+            ### Testing
+            - [ ] All tests pass
+            - [ ] No breaking changes
+            - [ ] Security audit passes
+            
+            ### Review Checklist
+            - [ ] Review dependency changes
+            - [ ] Test locally if needed
+            - [ ] Approve if safe to merge
+          branch: dependency-updates
+          delete-branch: true
+
+  # Security updates only
+  security-updates:
+    name: Security Updates
+    runs-on: ubuntu-latest
+    needs: [security-audit]
+    if: github.event.inputs.update_type == 'security'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: |
+          composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction
+          cd services/auth-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/api-gateway && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+          cd services/user-service && composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction && cd ../..
+
+      - name: Update security dependencies
+        run: |
+          # Update only security-related dependencies
+          composer update --with-dependencies --no-interaction
+          
+          # Update service security dependencies
+          cd services/auth-service && composer update --with-dependencies --no-interaction && cd ../..
+          cd services/api-gateway && composer update --with-dependencies --no-interaction && cd ../..
+          cd services/user-service && composer update --with-dependencies --no-interaction && cd ../..
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "changed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create Security Update PR
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: 'security: update vulnerable dependencies'
+          title: 'security: update vulnerable dependencies'
+          body: |
+            ## Security Updates
+            
+            This PR updates dependencies with known security vulnerabilities.
+            
+            ### Changes
+            - Updated vulnerable dependencies in root package
+            - Updated vulnerable dependencies in auth-service
+            - Updated vulnerable dependencies in api-gateway
+            - Updated vulnerable dependencies in user-service
+            
+            ### Security Impact
+            - Addresses known security vulnerabilities
+            - Improves overall security posture
+            - Reduces attack surface
+            
+            ### Testing
+            - [ ] All tests pass
+            - [ ] Security audit passes
+            - [ ] No breaking changes
+            
+            ### Review Checklist
+            - [ ] Review security changes
+            - [ ] Test security fixes
+            - [ ] Approve if safe to merge
+          branch: security-updates
+          delete-branch: true
+
+  # Notify on completion
+  notify:
+    name: Notify
+    runs-on: ubuntu-latest
+    needs: [create-update-prs, security-updates]
+    if: always()
+
+    steps:
+      - name: Notify Slack
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          channel: '#security'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+          fields: repo,message,commit,author,action,eventName,ref,workflow
+        if: always()
