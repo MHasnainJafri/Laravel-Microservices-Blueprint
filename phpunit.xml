@@ -2,18 +2,126 @@
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
-         colors="true">
+         colors="true"
+         processIsolation="false"
+         stopOnFailure="false"
+         cacheDirectory=".phpunit.cache"
+         executionOrder="depends,defects"
+         requireCoverageMetadata="true"
+         beStrictAboutCoverageMetadata="true"
+         beStrictAboutOutputDuringTests="true"
+         failOnRisky="true"
+         failOnWarning="true">
     <testsuites>
-        <testsuite name="Unit">
-            <directory>tests/Unit</directory>
+        <!-- Shared Package Tests -->
+        <testsuite name="shared-package">
+            <directory>shared/packages/microservices-shared/tests</directory>
         </testsuite>
-        <testsuite name="Feature">
-            <directory>tests/Feature</directory>
+        
+        <!-- Service Tests -->
+        <testsuite name="auth-service">
+            <directory>services/auth-service/tests</directory>
+        </testsuite>
+        
+        <testsuite name="api-gateway">
+            <directory>services/api-gateway/tests</directory>
+        </testsuite>
+        
+        <testsuite name="user-service">
+            <directory>services/user-service/tests</directory>
+        </testsuite>
+        
+        <!-- Integration Tests -->
+        <testsuite name="integration">
+            <directory>tests/integration</directory>
+        </testsuite>
+        
+        <!-- End-to-End Tests -->
+        <testsuite name="e2e">
+            <directory>tests/e2e</directory>
+        </testsuite>
+        
+        <!-- Performance Tests -->
+        <testsuite name="performance">
+            <directory>tests/performance</directory>
         </testsuite>
     </testsuites>
-    <coverage processUncoveredFiles="true">
+    
+    <source>
         <include>
-            <directory suffix=".php">src</directory>
+            <directory suffix=".php">shared/packages/microservices-shared/src</directory>
+            <directory suffix=".php">services/auth-service/app</directory>
+            <directory suffix=".php">services/api-gateway/app</directory>
+            <directory suffix=".php">services/user-service/app</directory>
         </include>
+        <exclude>
+            <directory>shared/packages/microservices-shared/src/ServiceProvider.php</directory>
+            <directory>services/auth-service/app/Console</directory>
+            <directory>services/api-gateway/app/Console</directory>
+            <directory>services/user-service/app/Console</directory>
+            <directory>services/auth-service/app/Exceptions</directory>
+            <directory>services/api-gateway/app/Exceptions</directory>
+            <directory>services/user-service/app/Exceptions</directory>
+            <directory>services/auth-service/app/Http/Middleware</directory>
+            <directory>services/api-gateway/app/Http/Middleware</directory>
+            <directory>services/user-service/app/Http/Middleware</directory>
+        </exclude>
+    </source>
+    
+    <coverage>
+        <report>
+            <html outputDirectory="coverage/html"/>
+            <text outputFile="coverage/coverage.txt"/>
+            <clover outputFile="coverage/clover.xml"/>
+            <cobertura outputFile="coverage/cobertura.xml"/>
+        </report>
+        <threshold>
+            <line>80</line>
+            <method>80</method>
+            <class>80</class>
+        </threshold>
     </coverage>
+    
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_KEY" value="base64:testing-key-for-microservices"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="CACHE_DRIVER" value="array"/>
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value=":memory:"/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="LOG_CHANNEL" value="single"/>
+        <env name="LOG_LEVEL" value="debug"/>
+        
+        <!-- Testing specific environment variables -->
+        <env name="TESTING" value="true"/>
+        <env name="MOCK_EXTERNAL_SERVICES" value="true"/>
+        <env name="DISABLE_RATE_LIMITING" value="true"/>
+        <env name="DISABLE_CIRCUIT_BREAKER" value="true"/>
+        
+        <!-- Service URLs for testing -->
+        <env name="AUTH_SERVICE_URL" value="http://localhost:8001"/>
+        <env name="USER_SERVICE_URL" value="http://localhost:8002"/>
+        <env name="ORDER_SERVICE_URL" value="http://localhost:8003"/>
+        <env name="PAYMENT_SERVICE_URL" value="http://localhost:8004"/>
+        
+        <!-- Redis for testing -->
+        <env name="REDIS_HOST" value="127.0.0.1"/>
+        <env name="REDIS_PORT" value="6379"/>
+        <env name="REDIS_DB" value="1"/>
+        
+        <!-- RabbitMQ for testing -->
+        <env name="RABBITMQ_HOST" value="127.0.0.1"/>
+        <env name="RABBITMQ_PORT" value="5672"/>
+        <env name="RABBITMQ_USER" value="guest"/>
+        <env name="RABBITMQ_PASSWORD" value="guest"/>
+        <env name="RABBITMQ_VHOST" value="/"/>
+    </php>
+    
+    <logging>
+        <junit outputFile="coverage/junit.xml"/>
+    </logging>
 </phpunit>
