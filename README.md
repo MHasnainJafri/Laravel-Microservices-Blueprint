@@ -1,182 +1,302 @@
-# Auth Service
+# User Service
 
-A Laravel 12 microservice for authentication and authorization using Domain-Driven Design (DDD) architecture.
+A comprehensive user management microservice built with Laravel 12, implementing Domain-Driven Design (DDD) principles.
 
 ## Features
 
-- **JWT Authentication** with Laravel Sanctum
-- **Password Security** with bcrypt hashing and strong validation
-- **Rate Limiting** on login attempts (5 attempts per minute)
-- **RabbitMQ Event Publishing** for UserRegistered and UserLoggedIn events
-- **Health Check** endpoint at `/health`
-- **Prometheus Metrics** endpoint at `/metrics`
-- **Repository Pattern** with interfaces
-- **DTOs** for all data transfer
-- **Comprehensive Validation** with custom request classes
+### Core Functionality
+- **User Profile Management** - Create, read, update, delete user profiles
+- **Avatar Upload** - Image upload with automatic thumbnail generation
+- **User Preferences** - Key-value preference storage system
+- **Follow/Unfollow** - Social relationship management
+- **User Verification** - Multi-type verification system (email, phone, identity)
+- **Activity Tracking** - Comprehensive audit logging
+- **Search & Filtering** - Advanced user search capabilities
+- **GDPR Compliance** - Data export functionality
+
+### Technical Features
+- **Domain-Driven Design** - Clean architecture with separated layers
+- **Event-Driven Architecture** - Domain events for decoupled communication
+- **Image Processing** - Automatic avatar resizing and optimization
+- **Elasticsearch Integration** - Full-text search capabilities
+- **S3 Storage** - Scalable file storage for avatars
+- **Rate Limiting** - API protection and abuse prevention
+- **Health Monitoring** - Service health checks and metrics
 
 ## Architecture
 
 ### Domain Layer
-- **Models**: User (Eloquent model with business logic)
-- **Value Objects**: Email, Password (with validation)
-- **Enums**: UserStatus, UserRole (with permissions)
-- **Events**: UserRegistered, UserLoggedIn (domain events)
-- **Exceptions**: InvalidCredentialsException, UserNotFoundException
+- **Models**: User, UserPreference, UserActivity, UserFollow, UserVerification
+- **Value Objects**: Avatar, Bio, UserMetadata
+- **Enums**: UserStatus, VerificationType, ActivityType
+- **Events**: UserCreated, UserUpdated, UserFollowed, AvatarUploaded, UserVerified
+- **Exceptions**: UserNotFoundException, CannotFollowSelfException, InvalidAvatarException
 
 ### Application Layer
-- **Commands**: RegisterUserCommand, LoginCommand
-- **Handlers**: RegisterUserHandler, LoginHandler
-- **DTOs**: UserDTO, LoginDTO, RegisterDTO
-- **Services**: AuthService (main business logic)
-- **Contracts**: UserRepositoryInterface
+- **Commands**: CreateUserCommand, UpdateUserCommand, UploadAvatarCommand, FollowUserCommand, VerifyUserCommand
+- **Queries**: GetUserQuery, SearchUsersQuery, GetUserFollowersQuery
+- **Handlers**: Command and query handlers for business logic
+- **DTOs**: UserDTO, CreateUserDTO, UpdateUserDTO, UserSearchDTO
+- **Services**: UserService, AvatarService, UserSearchService
+- **Contracts**: Repository interfaces
 
 ### Infrastructure Layer
-- **Repositories**: UserRepository (implements UserRepositoryInterface)
-- **Controllers**: AuthController (HTTP endpoints)
-- **Requests**: RegisterRequest, LoginRequest (validation)
-- **Resources**: UserResource (API responses)
-- **Jobs**: SendVerificationEmail (queue job)
+- **Repositories**: Eloquent implementations of repository contracts
+- **Controllers**: RESTful API controllers
+- **Requests**: Form request validation
+- **Resources**: API response transformation
+- **Jobs**: Background job processing
+- **Storage**: S3 integration for file storage
 
 ## API Endpoints
 
-### Public Endpoints
-- `POST /api/v1/register` - Register new user
-- `POST /api/v1/login` - Login user, return JWT
+### User Management
+- `GET /api/users` - List users with search and filtering
+- `GET /api/users/{id}` - Get user by ID
+- `POST /api/users` - Create new user
+- `PUT /api/users/{id}` - Update user
+- `DELETE /api/users/{id}` - Delete user (soft delete)
 
-### Protected Endpoints (require authentication)
-- `POST /api/v1/logout` - Logout user
-- `POST /api/v1/refresh` - Refresh JWT token
-- `GET /api/v1/me` - Get current user
-- `POST /api/v1/verify-email/{token}` - Verify email
+### Avatar Management
+- `POST /api/users/{id}/avatar` - Upload user avatar
+
+### Social Features
+- `GET /api/users/{id}/followers` - Get user followers
+- `GET /api/users/{id}/following` - Get user following
+- `POST /api/users/{id}/follow` - Follow user
+- `DELETE /api/users/{id}/follow` - Unfollow user
 
 ### System Endpoints
-- `GET /health` - Health check
+- `GET /health` - Service health check
 - `GET /metrics` - Prometheus metrics
 
 ## Database Schema
 
+### Users Table
 ```sql
-users table:
 - id (uuid, primary key)
 - name (string)
 - email (string, unique, indexed)
 - email_verified_at (timestamp, nullable)
-- password (string, hashed)
+- bio (text, nullable)
+- avatar_url (string, nullable)
+- avatar_thumbnail_url (string, nullable)
+- avatar_original_url (string, nullable)
 - status (enum: active, inactive, suspended, pending_verification)
-- role (enum: admin, user, moderator, guest)
+- metadata (jsonb, nullable)
 - last_login_at (timestamp, nullable)
-- timestamps, soft deletes
+- timestamps, soft_deletes
 ```
 
-## Environment Variables
+### User Preferences Table
+```sql
+- id (uuid, primary key)
+- user_id (uuid, foreign key)
+- key (string, indexed)
+- value (text)
+- timestamps
+- unique(user_id, key)
+```
 
-```env
+### User Activities Table
+```sql
+- id (uuid, primary key)
+- user_id (uuid, foreign key)
+- type (enum, indexed)
+- description (text)
+- metadata (jsonb, nullable)
+- created_at (timestamp, indexed)
+```
+
+### User Follows Table
+```sql
+- id (uuid, primary key)
+- follower_id (uuid, foreign key)
+- following_id (uuid, foreign key)
+- created_at (timestamp)
+- unique(follower_id, following_id)
+```
+
+### User Verifications Table
+```sql
+- id (uuid, primary key)
+- user_id (uuid, foreign key)
+- type (enum: email, phone, identity)
+- verified_at (timestamp, nullable)
+- timestamps
+- unique(user_id, type)
+```
+
+## Configuration
+
+### Environment Variables
+```bash
 # Database
 DB_CONNECTION=pgsql
 DB_HOST=postgres
-DB_DATABASE=auth_service
+DB_DATABASE=user_service
 
 # Redis
 REDIS_HOST=redis
 
-# RabbitMQ
-RABBITMQ_HOST=rabbitmq
-RABBITMQ_USER=admin
-RABBITMQ_PASSWORD=secret
+# AWS S3
+AWS_ACCESS_KEY_ID=your-key
+AWS_SECRET_ACCESS_KEY=your-secret
+AWS_BUCKET=your-bucket
 
-# JWT
-JWT_SECRET=your-jwt-secret-here
-JWT_TTL=60
-JWT_REFRESH_TTL=20160
+# Elasticsearch
+ELASTICSEARCH_HOST=elasticsearch
+ELASTICSEARCH_PORT=9200
 
-# Rate Limiting
-RATE_LIMIT_LOGIN_ATTEMPTS=5
-RATE_LIMIT_LOGIN_DECAY_MINUTES=1
+# Service URLs
+API_GATEWAY_URL=http://api-gateway:8000
+AUTH_SERVICE_URL=http://auth-service:8001
 ```
 
 ## Installation
 
-1. Install dependencies:
-```bash
-composer install
-```
+1. **Install Dependencies**
+   ```bash
+   composer install
+   ```
 
-2. Copy environment file:
-```bash
-cp env.auth-service .env
-```
+2. **Configure Environment**
+   ```bash
+   cp env.user-service .env
+   ```
 
-3. Generate application key:
-```bash
-php artisan key:generate
-```
+3. **Run Migrations**
+   ```bash
+   php artisan migrate
+   ```
 
-4. Run migrations:
-```bash
-php artisan migrate
-```
-
-5. Start the service:
-```bash
-php artisan serve --port=8001
-```
+4. **Start Service**
+   ```bash
+   php artisan serve --port=8002
+   ```
 
 ## Testing
 
-Run the test suite:
 ```bash
+# Run all tests
 php artisan test
+
+# Run specific test suites
+php artisan test --testsuite=Unit
+php artisan test --testsuite=Feature
 ```
 
-Run with coverage:
+## Monitoring
+
+### Health Check
 ```bash
-php artisan test --coverage --min=80
+curl http://localhost:8002/health
 ```
 
-## Docker
-
-The service includes Docker configuration for containerized deployment:
-
+### Metrics
 ```bash
-# Build image
-docker build -t auth-service .
-
-# Run container
-docker run -p 8001:9000 auth-service
+curl http://localhost:8002/metrics
 ```
 
 ## Event Publishing
 
-The service publishes events to RabbitMQ:
+The service publishes the following domain events:
 
-- `user.registered` - When a user registers
-- `user.logged_in` - When a user logs in
+- **UserCreated** - When a new user is created
+- **UserUpdated** - When user profile is updated
+- **UserFollowed** - When a user follows another user
+- **AvatarUploaded** - When a user uploads an avatar
+- **UserVerified** - When a user completes verification
 
-Events include correlation IDs for distributed tracing.
+## Integration
 
-## Monitoring
+### With Auth Service
+- Receives user creation events from Auth Service
+- Provides user profile data for authentication
 
-- **Health Check**: `/health` endpoint for service health
-- **Metrics**: `/metrics` endpoint for Prometheus scraping
-- **Logging**: Structured logging with correlation IDs
-- **Rate Limiting**: Built-in rate limiting for security
+### With API Gateway
+- Registers with API Gateway for routing
+- Provides health check endpoints
 
-## Security Features
+### With Elasticsearch
+- Indexes user data for search
+- Provides full-text search capabilities
 
-- Strong password validation (8+ chars, uppercase, lowercase, numbers, symbols)
-- Rate limiting on login attempts
-- JWT token management
-- Email verification workflow
-- Account status management (active, inactive, suspended)
-- Role-based access control (RBAC)
+## Security
+
+- **Input Validation** - Comprehensive request validation
+- **File Upload Security** - Image type and size validation
+- **Rate Limiting** - API abuse prevention
+- **Authentication** - JWT token validation
+- **Authorization** - Role-based access control
+
+## Performance
+
+- **Database Indexing** - Optimized queries with proper indexes
+- **Caching** - Redis caching for frequently accessed data
+- **Image Optimization** - Automatic image compression and resizing
+- **Pagination** - Efficient data pagination
+- **Background Processing** - Async job processing
+
+## GDPR Compliance
+
+- **Data Export** - User data export functionality
+- **Data Deletion** - Soft delete with data retention policies
+- **Audit Logging** - Comprehensive activity tracking
+- **Privacy Controls** - User preference management
 
 ## Development
 
-The service follows Laravel 12 best practices and DDD principles:
+### Code Style
+- PSR-12 coding standards
+- Laravel best practices
+- DDD principles
+- Comprehensive documentation
 
-- Clean separation of concerns
-- Repository pattern for data access
-- Command/Handler pattern for business logic
-- Value objects for domain concepts
-- Domain events for decoupling
-- Comprehensive test coverage
+### Testing Strategy
+- Unit tests for domain logic
+- Feature tests for API endpoints
+- Integration tests for external services
+- End-to-end tests for workflows
+
+## Deployment
+
+### Docker
+```bash
+docker build -t user-service .
+docker run -p 8002:8002 user-service
+```
+
+### Kubernetes
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: user-service
+  template:
+    metadata:
+      labels:
+        app: user-service
+    spec:
+      containers:
+      - name: user-service
+        image: user-service:latest
+        ports:
+        - containerPort: 8002
+```
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Implement changes with tests
+4. Submit a pull request
+
+## License
+
+This project is licensed under the MIT License.
