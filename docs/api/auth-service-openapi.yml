@@ -1,0 +1,927 @@
+openapi: 3.0.3
+info:
+  title: Auth Service API
+  description: |
+    Authentication and authorization service for the Laravel 12 Microservices platform.
+    
+    This service handles:
+    - User registration and login
+    - JWT token management
+    - OAuth2 flows
+    - Role-based access control (RBAC)
+    - Multi-factor authentication (MFA)
+    - Password reset functionality
+    - Audit logging
+    
+    ## Authentication
+    
+    The API uses JWT tokens for authentication. Include the token in the Authorization header:
+    
+    ```
+    Authorization: Bearer <your-jwt-token>
+    ```
+    
+    ## Rate Limiting
+    
+    - Login attempts: 5 per minute per IP
+    - Registration: 10 per hour per IP
+    - Token refresh: 20 per hour per user
+    
+    ## Error Handling
+    
+    All errors follow the standard HTTP status codes and include detailed error messages in the response body.
+    
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: api-support@yourdomain.com
+    url: https://yourdomain.com/support
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://api.yourdomain.com/auth
+    description: Production server
+  - url: https://api-staging.yourdomain.com/auth
+    description: Staging server
+  - url: http://localhost:8001
+    description: Development server
+tags:
+  - name: Authentication
+    description: User authentication and authorization
+  - name: User Management
+    description: User registration and profile management
+  - name: Token Management
+    description: JWT token operations
+  - name: OAuth2
+    description: OAuth2 authorization flows
+  - name: RBAC
+    description: Role-based access control
+  - name: MFA
+    description: Multi-factor authentication
+  - name: Password Reset
+    description: Password reset functionality
+  - name: Audit
+    description: Audit logging and security
+paths:
+  /api/v1/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: |
+        Register a new user account with email verification.
+        
+        The user will receive a verification email after successful registration.
+        The account will be inactive until email verification is completed.
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            examples:
+              valid_user:
+                summary: Valid user registration
+                value:
+                  name: "John Doe"
+                  email: "john.doe@example.com"
+                  password: "SecurePassword123!"
+                  password_confirmation: "SecurePassword123!"
+                  terms_accepted: true
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+              examples:
+                success:
+                  summary: Successful registration
+                  value:
+                    message: "User registered successfully. Please check your email for verification."
+                    user:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      name: "John Doe"
+                      email: "john.doe@example.com"
+                      status: "pending_verification"
+                      created_at: "2024-01-15T10:30:00Z"
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                validation_error:
+                  summary: Validation errors
+                  value:
+                    message: "The given data was invalid."
+                    errors:
+                      email: ["The email has already been taken."]
+                      password: ["The password confirmation does not match."]
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /api/v1/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login user
+      description: |
+        Authenticate a user and return JWT tokens.
+        
+        Returns both access token and refresh token for stateless authentication.
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              valid_credentials:
+                summary: Valid login credentials
+                value:
+                  email: "john.doe@example.com"
+                  password: "SecurePassword123!"
+                  remember: true
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                success:
+                  summary: Successful login
+                  value:
+                    message: "Login successful"
+                    user:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      name: "John Doe"
+                      email: "john.doe@example.com"
+                      status: "active"
+                      last_login_at: "2024-01-15T10:30:00Z"
+                    tokens:
+                      access_token: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+                      refresh_token: "def50200a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6..."
+                      token_type: "Bearer"
+                      expires_in: 3600
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                invalid_credentials:
+                  summary: Invalid credentials
+                  value:
+                    message: "Invalid credentials"
+                    error_code: "INVALID_CREDENTIALS"
+        '422':
+          description: Account not verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                unverified_account:
+                  summary: Unverified account
+                  value:
+                    message: "Please verify your email address before logging in."
+                    error_code: "EMAIL_NOT_VERIFIED"
+        '429':
+          description: Too many login attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /api/v1/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout user
+      description: |
+        Logout the current user and invalidate their tokens.
+        
+        This will revoke both access and refresh tokens.
+      operationId: logoutUser
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResponse'
+              examples:
+                success:
+                  summary: Successful logout
+                  value:
+                    message: "Logout successful"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security:
+        - bearerAuth: []
+  
+  /api/v1/refresh:
+    post:
+      tags:
+        - Token Management
+      summary: Refresh access token
+      description: |
+        Refresh the access token using a valid refresh token.
+        
+        Returns a new access token and optionally a new refresh token.
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            examples:
+              refresh_token:
+                summary: Refresh token request
+                value:
+                  refresh_token: "def50200a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6..."
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+              examples:
+                success:
+                  summary: Successful token refresh
+                  value:
+                    access_token: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+                    refresh_token: "def50200a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6..."
+                    token_type: "Bearer"
+                    expires_in: 3600
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+        '429':
+          description: Too many refresh attempts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /api/v1/me:
+    get:
+      tags:
+        - User Management
+      summary: Get current user
+      description: |
+        Get the current authenticated user's profile information.
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              examples:
+                user_profile:
+                  summary: User profile
+                  value:
+                    id: "550e8400-e29b-41d4-a716-446655440000"
+                    name: "John Doe"
+                    email: "john.doe@example.com"
+                    status: "active"
+                    email_verified_at: "2024-01-15T10:30:00Z"
+                    last_login_at: "2024-01-15T10:30:00Z"
+                    created_at: "2024-01-15T10:30:00Z"
+                    updated_at: "2024-01-15T10:30:00Z"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security:
+        - bearerAuth: []
+  
+  /api/v1/verify-email/{token}:
+    post:
+      tags:
+        - User Management
+      summary: Verify email address
+      description: |
+        Verify a user's email address using the verification token.
+        
+        The token is sent to the user's email during registration.
+      operationId: verifyEmail
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Email verification token
+          schema:
+            type: string
+            example: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+      responses:
+        '200':
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyEmailResponse'
+              examples:
+                success:
+                  summary: Successful email verification
+                  value:
+                    message: "Email verified successfully"
+                    user:
+                      id: "550e8400-e29b-41d4-a716-446655440000"
+                      name: "John Doe"
+                      email: "john.doe@example.com"
+                      status: "active"
+                      email_verified_at: "2024-01-15T10:30:00Z"
+        '400':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                invalid_token:
+                  summary: Invalid token
+                  value:
+                    message: "Invalid or expired verification token"
+                    error_code: "INVALID_TOKEN"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /api/v1/password/reset:
+    post:
+      tags:
+        - Password Reset
+      summary: Request password reset
+      description: |
+        Request a password reset email for the user.
+        
+        The user will receive an email with a password reset link.
+      operationId: requestPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+            examples:
+              reset_request:
+                summary: Password reset request
+                value:
+                  email: "john.doe@example.com"
+      responses:
+        '200':
+          description: Password reset email sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetResponse'
+              examples:
+                success:
+                  summary: Reset email sent
+                  value:
+                    message: "Password reset email sent successfully"
+        '400':
+          description: Invalid email
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '429':
+          description: Too many reset requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /api/v1/password/reset/confirm:
+    post:
+      tags:
+        - Password Reset
+      summary: Confirm password reset
+      description: |
+        Confirm password reset using the token from the reset email.
+      operationId: confirmPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmRequest'
+            examples:
+              reset_confirm:
+                summary: Password reset confirmation
+                value:
+                  token: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+                  email: "john.doe@example.com"
+                  password: "NewSecurePassword123!"
+                  password_confirmation: "NewSecurePassword123!"
+      responses:
+        '200':
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetConfirmResponse'
+              examples:
+                success:
+                  summary: Successful password reset
+                  value:
+                    message: "Password reset successfully"
+        '400':
+          description: Invalid token or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerError'
+      security: []
+  
+  /health:
+    get:
+      tags:
+        - System
+      summary: Health check
+      description: |
+        Check the health status of the auth service.
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+      security: []
+  
+  /metrics:
+    get:
+      tags:
+        - System
+      summary: Prometheus metrics
+      description: |
+        Get Prometheus metrics for monitoring.
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Metrics data
+          content:
+            text/plain:
+              schema:
+                type: string
+      security: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from login endpoint
+  
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+        - password_confirmation
+        - terms_accepted
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 255
+          description: User's full name
+          example: "John Doe"
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "john.doe@example.com"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 255
+          description: User's password
+          example: "SecurePassword123!"
+        password_confirmation:
+          type: string
+          description: Password confirmation
+          example: "SecurePassword123!"
+        terms_accepted:
+          type: boolean
+          description: Whether user accepted terms and conditions
+          example: true
+    
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "john.doe@example.com"
+        password:
+          type: string
+          description: User's password
+          example: "SecurePassword123!"
+        remember:
+          type: boolean
+          description: Whether to remember the user
+          example: true
+    
+    RefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Valid refresh token
+          example: "def50200a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6..."
+    
+    PasswordResetRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "john.doe@example.com"
+    
+    PasswordResetConfirmRequest:
+      type: object
+      required:
+        - token
+        - email
+        - password
+        - password_confirmation
+      properties:
+        token:
+          type: string
+          description: Password reset token
+          example: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "john.doe@example.com"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 255
+          description: New password
+          example: "NewSecurePassword123!"
+        password_confirmation:
+          type: string
+          description: Password confirmation
+          example: "NewSecurePassword123!"
+    
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: User's unique identifier
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        name:
+          type: string
+          description: User's full name
+          example: "John Doe"
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: "john.doe@example.com"
+        status:
+          type: string
+          enum: [pending_verification, active, inactive, suspended]
+          description: User's account status
+          example: "active"
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Email verification timestamp
+          example: "2024-01-15T10:30:00Z"
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last login timestamp
+          example: "2024-01-15T10:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          description: Account creation timestamp
+          example: "2024-01-15T10:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: Last update timestamp
+          example: "2024-01-15T10:30:00Z"
+    
+    Tokens:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT access token
+          example: "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+        refresh_token:
+          type: string
+          description: JWT refresh token
+          example: "def50200a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6..."
+        token_type:
+          type: string
+          description: Token type
+          example: "Bearer"
+        expires_in:
+          type: integer
+          description: Token expiration time in seconds
+          example: 3600
+    
+    RegisterResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "User registered successfully. Please check your email for verification."
+        user:
+          $ref: '#/components/schemas/User'
+    
+    LoginResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "Login successful"
+        user:
+          $ref: '#/components/schemas/User'
+        tokens:
+          $ref: '#/components/schemas/Tokens'
+    
+    LogoutResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "Logout successful"
+    
+    RefreshResponse:
+      allOf:
+        - $ref: '#/components/schemas/Tokens'
+    
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/User'
+    
+    VerifyEmailResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "Email verified successfully"
+        user:
+          $ref: '#/components/schemas/User'
+    
+    PasswordResetResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "Password reset email sent successfully"
+    
+    PasswordResetConfirmResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: "Password reset successfully"
+    
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+          description: Service health status
+        timestamp:
+          type: string
+          format: date-time
+          description: Health check timestamp
+        service:
+          type: object
+          properties:
+            name:
+              type: string
+              example: "auth-service"
+            version:
+              type: string
+              example: "1.0.0"
+            environment:
+              type: string
+              example: "production"
+        checks:
+          type: object
+          properties:
+            database:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [healthy, unhealthy]
+                response_time:
+                  type: string
+                  example: "2.5ms"
+            redis:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [healthy, unhealthy]
+                response_time:
+                  type: string
+                  example: "1.2ms"
+            rabbitmq:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [healthy, unhealthy]
+                response_time:
+                  type: string
+                  example: "3.1ms"
+    
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "The given data was invalid."
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: Validation errors by field
+          example:
+            email: ["The email has already been taken."]
+            password: ["The password confirmation does not match."]
+        error_code:
+          type: string
+          description: Error code
+          example: "VALIDATION_ERROR"
+    
+    AuthenticationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Invalid credentials"
+        error_code:
+          type: string
+          description: Error code
+          example: "INVALID_CREDENTIALS"
+    
+    AuthorizationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Insufficient permissions"
+        error_code:
+          type: string
+          description: Error code
+          example: "INSUFFICIENT_PERMISSIONS"
+    
+    RateLimitError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Too many requests"
+        error_code:
+          type: string
+          description: Error code
+          example: "RATE_LIMIT_EXCEEDED"
+        retry_after:
+          type: integer
+          description: Seconds to wait before retrying
+          example: 60
+    
+    ServerError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Internal server error"
+        error_code:
+          type: string
+          description: Error code
+          example: "INTERNAL_SERVER_ERROR"
+        request_id:
+          type: string
+          description: Request ID for debugging
+          example: "req_123456789"

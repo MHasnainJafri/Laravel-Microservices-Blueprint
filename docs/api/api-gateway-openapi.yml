@@ -1,0 +1,517 @@
+openapi: 3.0.3
+info:
+  title: API Gateway
+  description: |
+    API Gateway for the Laravel 12 Microservices platform.
+    
+    This gateway provides:
+    - Request routing to microservices
+    - Authentication validation
+    - Rate limiting
+    - Circuit breaker pattern
+    - Request/response transformation
+    - CORS handling
+    - API versioning
+    - Service discovery
+    - Request correlation
+    - Caching
+    
+    ## Routing Map
+    
+    - `/api/v1/auth/*` → Auth Service (port 8001)
+    - `/api/v1/users/*` → User Service (port 8002)
+    - `/api/v1/orders/*` → Order Service (port 8003)
+    - `/api/v1/payments/*` → Payment Service (port 8004)
+    
+    ## Rate Limiting
+    
+    - Per user: 1000 requests/hour
+    - Per IP: 100 requests/hour
+    - Per endpoint: Configurable
+    
+    ## Circuit Breaker
+    
+    - Failure threshold: 5 failures in 60 seconds
+    - Half-open timeout: 30 seconds
+    - Success threshold: 2 successful requests to close
+    
+    ## Caching
+    
+    - GET requests cached for 60 seconds
+    - Cache key: method + path + query params
+    - Bypass with `X-No-Cache` header
+    
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: api-support@yourdomain.com
+    url: https://yourdomain.com/support
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://api.yourdomain.com
+    description: Production server
+  - url: https://api-staging.yourdomain.com
+    description: Staging server
+  - url: http://localhost:8000
+    description: Development server
+tags:
+  - name: Gateway
+    description: Gateway operations and health checks
+  - name: Auth Proxy
+    description: Authentication service proxy
+  - name: User Proxy
+    description: User service proxy
+  - name: Order Proxy
+    description: Order service proxy
+  - name: Payment Proxy
+    description: Payment service proxy
+paths:
+  /health:
+    get:
+      tags:
+        - Gateway
+      summary: Gateway health check
+      description: |
+        Check the health status of the API Gateway and downstream services.
+      operationId: gatewayHealthCheck
+      responses:
+        '200':
+          description: Gateway and all services are healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayHealthResponse'
+        '503':
+          description: Gateway or services are unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayHealthResponse'
+      security: []
+  
+  /metrics:
+    get:
+      tags:
+        - Gateway
+      summary: Gateway metrics
+      description: |
+        Get Prometheus metrics for the API Gateway.
+      operationId: getGatewayMetrics
+      responses:
+        '200':
+          description: Metrics data
+          content:
+            text/plain:
+              schema:
+                type: string
+      security: []
+  
+  /api/v1/auth/{path}:
+    get:
+      tags:
+        - Auth Proxy
+      summary: Proxy GET request to Auth Service
+      description: |
+        Proxy GET requests to the Auth Service.
+      operationId: proxyAuthGet
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: Path to forward to Auth Service
+          schema:
+            type: string
+            example: "me"
+        - name: Authorization
+          in: header
+          required: false
+          description: JWT token for authentication
+          schema:
+            type: string
+            example: "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+      responses:
+        '200':
+          description: Request proxied successfully
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '503':
+          description: Auth Service unavailable (circuit breaker open)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CircuitBreakerError'
+        '504':
+          description: Auth Service timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutError'
+      security: []
+    
+    post:
+      tags:
+        - Auth Proxy
+      summary: Proxy POST request to Auth Service
+      description: |
+        Proxy POST requests to the Auth Service.
+      operationId: proxyAuthPost
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: Path to forward to Auth Service
+          schema:
+            type: string
+            example: "login"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Request proxied successfully
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '503':
+          description: Auth Service unavailable (circuit breaker open)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CircuitBreakerError'
+        '504':
+          description: Auth Service timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutError'
+      security: []
+  
+  /api/v1/users/{path}:
+    get:
+      tags:
+        - User Proxy
+      summary: Proxy GET request to User Service
+      description: |
+        Proxy GET requests to the User Service.
+      operationId: proxyUserGet
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: Path to forward to User Service
+          schema:
+            type: string
+            example: "profile"
+        - name: Authorization
+          in: header
+          required: true
+          description: JWT token for authentication
+          schema:
+            type: string
+            example: "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+      responses:
+        '200':
+          description: Request proxied successfully
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '503':
+          description: User Service unavailable (circuit breaker open)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CircuitBreakerError'
+        '504':
+          description: User Service timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutError'
+      security: []
+    
+    post:
+      tags:
+        - User Proxy
+      summary: Proxy POST request to User Service
+      description: |
+        Proxy POST requests to the User Service.
+      operationId: proxyUserPost
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: Path to forward to User Service
+          schema:
+            type: string
+            example: "avatar"
+        - name: Authorization
+          in: header
+          required: true
+          description: JWT token for authentication
+          schema:
+            type: string
+            example: "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Request proxied successfully
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '503':
+          description: User Service unavailable (circuit breaker open)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CircuitBreakerError'
+        '504':
+          description: User Service timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeoutError'
+      security: []
+
+components:
+  schemas:
+    GatewayHealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [healthy, unhealthy]
+          description: Overall gateway health status
+        timestamp:
+          type: string
+          format: date-time
+          description: Health check timestamp
+        gateway:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [healthy, unhealthy]
+              description: Gateway status
+            version:
+              type: string
+              description: Gateway version
+              example: "1.0.0"
+        services:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+                enum: [healthy, unhealthy]
+                description: Service status
+              response_time:
+                type: string
+                description: Service response time
+                example: "15ms"
+              last_check:
+                type: string
+                format: date-time
+                description: Last health check timestamp
+              error:
+                type: string
+                description: Error message if unhealthy
+                example: "Connection timeout"
+    
+    ProxyError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Request failed"
+        error_code:
+          type: string
+          description: Error code
+          example: "PROXY_ERROR"
+        service:
+          type: string
+          description: Target service name
+          example: "auth-service"
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    CircuitBreakerError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Service temporarily unavailable"
+        error_code:
+          type: string
+          description: Error code
+          example: "CIRCUIT_BREAKER_OPEN"
+        service:
+          type: string
+          description: Target service name
+          example: "auth-service"
+        circuit_state:
+          type: string
+          enum: [open, half-open]
+          description: Circuit breaker state
+        retry_after:
+          type: integer
+          description: Seconds to wait before retrying
+          example: 30
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    TimeoutError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Service request timeout"
+        error_code:
+          type: string
+          description: Error code
+          example: "SERVICE_TIMEOUT"
+        service:
+          type: string
+          description: Target service name
+          example: "auth-service"
+        timeout_seconds:
+          type: integer
+          description: Request timeout in seconds
+          example: 30
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    RateLimitError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Rate limit exceeded"
+        error_code:
+          type: string
+          description: Error code
+          example: "RATE_LIMIT_EXCEEDED"
+        limit_type:
+          type: string
+          enum: [user, ip, endpoint]
+          description: Type of rate limit
+        limit_value:
+          type: integer
+          description: Rate limit value
+          example: 1000
+        window_seconds:
+          type: integer
+          description: Rate limit window in seconds
+          example: 3600
+        retry_after:
+          type: integer
+          description: Seconds to wait before retrying
+          example: 60
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Validation failed"
+        error_code:
+          type: string
+          description: Error code
+          example: "VALIDATION_ERROR"
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: Validation errors by field
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    AuthenticationError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Unauthorized"
+        error_code:
+          type: string
+          description: Error code
+          example: "UNAUTHORIZED"
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
+    
+    ServerError:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+          example: "Internal server error"
+        error_code:
+          type: string
+          description: Error code
+          example: "INTERNAL_SERVER_ERROR"
+        correlation_id:
+          type: string
+          description: Request correlation ID
+          example: "req_123456789"
