@@ -1,0 +1,305 @@
+groups:
+  - name: microservices-alerts
+    rules:
+      # Service Health Alerts
+      - alert: ServiceDown
+        expr: up{job=~"auth-service|api-gateway|user-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "Service {{ $labels.job }} has been down for more than 1 minute"
+
+      - alert: ServiceHighErrorRate
+        expr: rate(http_requests_total{status_code=~"5.."}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate for {{ $labels.service }}"
+          description: "Error rate is {{ $value }} errors/sec for service {{ $labels.service }}"
+
+      - alert: ServiceHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response time for {{ $labels.service }}"
+          description: "95th percentile response time is {{ $value }}s for service {{ $labels.service }}"
+
+      # Resource Alerts
+      - alert: HighMemoryUsage
+        expr: memory_usage_percent > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage for {{ $labels.service }}"
+          description: "Memory usage is {{ $value }}% for service {{ $labels.service }}"
+
+      - alert: CriticalMemoryUsage
+        expr: memory_usage_percent > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical memory usage for {{ $labels.service }}"
+          description: "Memory usage is {{ $value }}% for service {{ $labels.service }}"
+
+      - alert: HighCPUUsage
+        expr: cpu_usage_percent > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage for {{ $labels.service }}"
+          description: "CPU usage is {{ $value }}% for service {{ $labels.service }}"
+
+      - alert: CriticalCPUUsage
+        expr: cpu_usage_percent > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical CPU usage for {{ $labels.service }}"
+          description: "CPU usage is {{ $value }}% for service {{ $labels.service }}"
+
+      # Database Alerts
+      - alert: DatabaseConnectionErrors
+        expr: rate(database_connection_errors_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection errors for {{ $labels.service }}"
+          description: "Database connection error rate is {{ $value }} errors/sec"
+
+      - alert: HighDatabaseConnections
+        expr: active_connections > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High database connections for {{ $labels.service }}"
+          description: "Active database connections: {{ $value }}"
+
+      - alert: SlowDatabaseQueries
+        expr: slow_queries_count > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow database queries for {{ $labels.service }}"
+          description: "Number of slow queries: {{ $value }}"
+
+      # Cache Alerts
+      - alert: LowCacheHitRatio
+        expr: cache_hit_ratio < 70
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low cache hit ratio for {{ $labels.service }}"
+          description: "Cache hit ratio is {{ $value }}% for {{ $labels.cache_type }}"
+
+      - alert: RedisConnectionErrors
+        expr: rate(redis_connection_errors_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis connection errors for {{ $labels.service }}"
+          description: "Redis connection error rate is {{ $value }} errors/sec"
+
+      # Queue Alerts
+      - alert: HighQueueSize
+        expr: queue_size > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High queue size for {{ $labels.service }}"
+          description: "Queue {{ $labels.queue }} has {{ $value }} jobs"
+
+      - alert: CriticalQueueSize
+        expr: queue_size > 5000
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical queue size for {{ $labels.service }}"
+          description: "Queue {{ $labels.queue }} has {{ $value }} jobs"
+
+      - alert: FailedJobsHigh
+        expr: failed_jobs_count > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High number of failed jobs for {{ $labels.service }}"
+          description: "Number of failed jobs: {{ $value }}"
+
+      # Circuit Breaker Alerts
+      - alert: CircuitBreakerOpen
+        expr: circuit_breaker_state == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Circuit breaker open for {{ $labels.service }}"
+          description: "Circuit breaker is open for {{ $labels.target_service }}"
+
+      - alert: CircuitBreakerHalfOpen
+        expr: circuit_breaker_state == 2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Circuit breaker half-open for {{ $labels.service }}"
+          description: "Circuit breaker is half-open for {{ $labels.target_service }}"
+
+      # Business Metrics Alerts
+      - alert: LowUserRegistrationRate
+        expr: rate(user_registrations_total[1h]) < 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low user registration rate"
+          description: "User registration rate is {{ $value }} registrations/hour"
+
+      - alert: HighPaymentFailureRate
+        expr: rate(payments_processed_total{status="failed"}[5m]) / rate(payments_processed_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High payment failure rate"
+          description: "Payment failure rate is {{ $value }}%"
+
+      - alert: LowUserVerificationRate
+        expr: user_verification_rate < 50
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low user verification rate"
+          description: "User verification rate is {{ $value }}%"
+
+      # External Service Alerts
+      - alert: ExternalServiceHighErrorRate
+        expr: rate(external_service_requests_total{status=~"5.."}[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate for external service {{ $labels.target_service }}"
+          description: "Error rate is {{ $value }} errors/sec for {{ $labels.target_service }}"
+
+      - alert: ExternalServiceHighResponseTime
+        expr: histogram_quantile(0.95, rate(external_service_duration_seconds_bucket[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response time for external service {{ $labels.target_service }}"
+          description: "95th percentile response time is {{ $value }}s for {{ $labels.target_service }}"
+
+      # Rate Limiting Alerts
+      - alert: HighRateLimitBlocks
+        expr: rate_limit_blocks > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate limit blocks"
+          description: "Rate limit blocks: {{ $value }}"
+
+      # Event Processing Alerts
+      - alert: EventProcessingFailures
+        expr: rate(event_processing_failures_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Event processing failures for {{ $labels.service }}"
+          description: "Event processing failure rate is {{ $value }} failures/sec for {{ $labels.event_type }}"
+
+      # Security Alerts
+      - alert: HighLoginFailureRate
+        expr: rate(user_logins_total{method="failed"}[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High login failure rate"
+          description: "Login failure rate is {{ $value }} failures/sec"
+
+      - alert: SuspiciousActivity
+        expr: rate(http_requests_total{status_code="401"}[5m]) > 50
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Suspicious activity detected"
+          description: "High rate of 401 responses: {{ $value }} requests/sec"
+
+      # Performance Alerts
+      - alert: LowThroughput
+        expr: rate(http_requests_total[5m]) < 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Low throughput for {{ $labels.service }}"
+          description: "Request rate is {{ $value }} requests/sec"
+
+      - alert: HighResponseSize
+        expr: histogram_quantile(0.95, rate(http_response_size_bytes_bucket[5m])) > 1048576
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High response size for {{ $labels.service }}"
+          description: "95th percentile response size is {{ $value }} bytes"
+
+  - name: business-alerts
+    rules:
+      # Business KPI Alerts
+      - alert: RevenueDrop
+        expr: rate(orders_created_total[1h]) * avg_order_value < 1000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Revenue drop detected"
+          description: "Hourly revenue is {{ $value }}"
+
+      - alert: UserEngagementDrop
+        expr: rate(user_logins_total[1h]) < 10
+        for: 2h
+        labels:
+          severity: warning
+        annotations:
+          summary: "User engagement drop detected"
+          description: "Hourly login rate is {{ $value }}"
+
+      - alert: OrderProcessingDelay
+        expr: avg_job_processing_time_seconds > 300
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Order processing delay"
+          description: "Average order processing time is {{ $value }} seconds"
+
+      - alert: PaymentProcessingDelay
+        expr: histogram_quantile(0.95, rate(payment_processing_duration_seconds_bucket[5m])) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment processing delay"
+          description: "95th percentile payment processing time is {{ $value }} seconds"
