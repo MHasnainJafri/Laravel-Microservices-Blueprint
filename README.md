@@ -1,293 +1,310 @@
-# User Service
+# Microservices Shared Package
 
-A comprehensive user management microservice built with Laravel 12, implementing Domain-Driven Design (DDD) principles.
+A comprehensive shared package for Laravel microservices architecture providing common functionality across all services.
 
 ## Features
 
-### Core Functionality
-- **User Profile Management** - Create, read, update, delete user profiles
-- **Avatar Upload** - Image upload with automatic thumbnail generation
-- **User Preferences** - Key-value preference storage system
-- **Follow/Unfollow** - Social relationship management
-- **User Verification** - Multi-type verification system (email, phone, identity)
-- **Activity Tracking** - Comprehensive audit logging
-- **Search & Filtering** - Advanced user search capabilities
-- **GDPR Compliance** - Data export functionality
+### Event System
+- **EventPublisher** - Publish domain events to RabbitMQ
+- **EventSubscriber** - Subscribe to domain events from RabbitMQ
+- **AbstractDomainEvent** - Base class for domain events
+- **DomainEvent** - Contract for domain events
 
-### Technical Features
-- **Domain-Driven Design** - Clean architecture with separated layers
-- **Event-Driven Architecture** - Domain events for decoupled communication
-- **Image Processing** - Automatic avatar resizing and optimization
-- **Elasticsearch Integration** - Full-text search capabilities
-- **S3 Storage** - Scalable file storage for avatars
-- **Rate Limiting** - API protection and abuse prevention
-- **Health Monitoring** - Service health checks and metrics
+### HTTP Service Clients
+- **AbstractServiceClient** - Base HTTP client with retry logic
+- **ServiceClientFactory** - Factory for creating service clients
+- Circuit breaker pattern implementation
+- Automatic retry with exponential backoff
+- Request correlation ID tracking
 
-## Architecture
+### Observability
+- **MetricsCollector** - Prometheus metrics collection
+- **StructuredLogger** - Structured logging with context
+- Built-in metrics for HTTP requests, database queries, queue jobs
+- Memory usage and performance monitoring
 
-### Domain Layer
-- **Models**: User, UserPreference, UserActivity, UserFollow, UserVerification
-- **Value Objects**: Avatar, Bio, UserMetadata
-- **Enums**: UserStatus, VerificationType, ActivityType
-- **Events**: UserCreated, UserUpdated, UserFollowed, AvatarUploaded, UserVerified
-- **Exceptions**: UserNotFoundException, CannotFollowSelfException, InvalidAvatarException
+### Database Components
+- **HasUuid** - Trait for UUID primary keys
+- **HasMetadata** - Trait for JSON metadata fields
+- **AbstractRepository** - Base repository pattern implementation
 
-### Application Layer
-- **Commands**: CreateUserCommand, UpdateUserCommand, UploadAvatarCommand, FollowUserCommand, VerifyUserCommand
-- **Queries**: GetUserQuery, SearchUsersQuery, GetUserFollowersQuery
-- **Handlers**: Command and query handlers for business logic
-- **DTOs**: UserDTO, CreateUserDTO, UpdateUserDTO, UserSearchDTO
-- **Services**: UserService, AvatarService, UserSearchService
-- **Contracts**: Repository interfaces
+### Value Objects
+- **Money** - Currency and amount handling
+- **Email** - Email validation and utilities
+- **PhoneNumber** - Phone number validation and formatting
 
-### Infrastructure Layer
-- **Repositories**: Eloquent implementations of repository contracts
-- **Controllers**: RESTful API controllers
-- **Requests**: Form request validation
-- **Resources**: API response transformation
-- **Jobs**: Background job processing
-- **Storage**: S3 integration for file storage
+### DTOs
+- **AbstractDTO** - Base class for data transfer objects
 
-## API Endpoints
+## Installation
 
-### User Management
-- `GET /api/users` - List users with search and filtering
-- `GET /api/users/{id}` - Get user by ID
-- `POST /api/users` - Create new user
-- `PUT /api/users/{id}` - Update user
-- `DELETE /api/users/{id}` - Delete user (soft delete)
+### Via Composer (Local Development)
 
-### Avatar Management
-- `POST /api/users/{id}/avatar` - Upload user avatar
+Add to your service's `composer.json`:
 
-### Social Features
-- `GET /api/users/{id}/followers` - Get user followers
-- `GET /api/users/{id}/following` - Get user following
-- `POST /api/users/{id}/follow` - Follow user
-- `DELETE /api/users/{id}/follow` - Unfollow user
-
-### System Endpoints
-- `GET /health` - Service health check
-- `GET /metrics` - Prometheus metrics
-
-## Database Schema
-
-### Users Table
-```sql
-- id (uuid, primary key)
-- name (string)
-- email (string, unique, indexed)
-- email_verified_at (timestamp, nullable)
-- bio (text, nullable)
-- avatar_url (string, nullable)
-- avatar_thumbnail_url (string, nullable)
-- avatar_original_url (string, nullable)
-- status (enum: active, inactive, suspended, pending_verification)
-- metadata (jsonb, nullable)
-- last_login_at (timestamp, nullable)
-- timestamps, soft_deletes
+```json
+{
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../../shared/packages/microservices-shared"
+        }
+    ],
+    "require": {
+        "company-name/microservices-shared": "@dev"
+    }
+}
 ```
 
-### User Preferences Table
-```sql
-- id (uuid, primary key)
-- user_id (uuid, foreign key)
-- key (string, indexed)
-- value (text)
-- timestamps
-- unique(user_id, key)
+Then run:
+```bash
+composer require company-name/microservices-shared:@dev
 ```
 
-### User Activities Table
-```sql
-- id (uuid, primary key)
-- user_id (uuid, foreign key)
-- type (enum, indexed)
-- description (text)
-- metadata (jsonb, nullable)
-- created_at (timestamp, indexed)
+### Service Provider Registration
+
+Add to your service's `bootstrap/providers.php`:
+
+```php
+return [
+    // ... other providers
+    CompanyName\Microservices\ServiceProvider::class,
+];
 ```
 
-### User Follows Table
-```sql
-- id (uuid, primary key)
-- follower_id (uuid, foreign key)
-- following_id (uuid, foreign key)
-- created_at (timestamp)
-- unique(follower_id, following_id)
+## Usage
+
+### Event Publishing
+
+```php
+use CompanyName\Microservices\Events\EventPublisher;
+use CompanyName\Microservices\Events\AbstractDomainEvent;
+
+class UserCreated extends AbstractDomainEvent
+{
+    public function __construct(
+        public readonly string $userId,
+        public readonly string $email,
+        array $metadata = []
+    ) {
+        parent::__construct([
+            'user_id' => $userId,
+            'email' => $email,
+        ], $metadata);
+    }
+}
+
+// Publish event
+$publisher = app(EventPublisher::class);
+$publisher->publish(new UserCreated('123', 'user@example.com'));
 ```
 
-### User Verifications Table
-```sql
-- id (uuid, primary key)
-- user_id (uuid, foreign key)
-- type (enum: email, phone, identity)
-- verified_at (timestamp, nullable)
-- timestamps
-- unique(user_id, type)
+### Event Subscribing
+
+```php
+use CompanyName\Microservices\Events\EventSubscriber;
+
+$subscriber = app(EventSubscriber::class);
+
+$subscriber->subscribe(UserCreated::class, function (array $eventData) {
+    // Handle the event
+    Log::info('User created', $eventData);
+});
+
+$subscriber->startListening();
+```
+
+### Service Client Usage
+
+```php
+use CompanyName\Microservices\Http\Clients\ServiceClientFactory;
+
+// Get a service client
+$authClient = ServiceClientFactory::getAuthServiceClient();
+
+// Make requests
+$response = $authClient->post('/api/v1/users', [
+    'name' => 'John Doe',
+    'email' => 'john@example.com'
+]);
+
+$user = $authClient->get('/api/v1/users/123');
+```
+
+### Metrics Collection
+
+```php
+use CompanyName\Microservices\Observability\Metrics\MetricsCollector;
+
+$metrics = app(MetricsCollector::class);
+
+// Record custom metrics
+$metrics->incrementCounter('user_registrations', ['source' => 'web']);
+$metrics->recordGauge('active_users', 1500);
+$metrics->recordHistogram('response_time', 0.25);
+
+// Record HTTP request
+$metrics->recordHttpRequest('POST', '/api/v1/users', 201, 0.15);
+
+// Export metrics for Prometheus
+$prometheusMetrics = $metrics->export();
+```
+
+### Structured Logging
+
+```php
+use CompanyName\Microservices\Observability\Logging\StructuredLogger;
+
+$logger = app(StructuredLogger::class);
+
+// Set context
+$logger->setContext([
+    'user_id' => '123',
+    'request_id' => 'req-456'
+]);
+
+// Log with context
+$logger->info('User action performed', [
+    'action' => 'profile_update',
+    'changes' => ['name' => 'New Name']
+]);
+
+// Log specific events
+$logger->logRequest('POST', '/api/v1/users', 201, 0.15);
+$logger->logDatabaseQuery('SELECT * FROM users', 0.05, true);
+$logger->logEvent('UserCreated', ['user_id' => '123']);
+```
+
+### Value Objects
+
+```php
+use CompanyName\Microservices\Support\ValueObjects\Money;
+use CompanyName\Microservices\Support\ValueObjects\Email;
+use CompanyName\Microservices\Support\ValueObjects\PhoneNumber;
+
+// Money handling
+$price = Money::fromDollars(19.99, 'USD');
+$total = $price->add(Money::fromDollars(5.00, 'USD'));
+echo $total->format(); // "24.99 USD"
+
+// Email validation
+$email = new Email('user@example.com');
+echo $email->getDomain(); // "example.com"
+echo $email->obfuscate(); // "u***@example.com"
+
+// Phone number formatting
+$phone = new PhoneNumber('+1-555-123-4567');
+echo $phone->format(); // "+1 (555) 123-4567"
+echo $phone->obfuscate(); // "*******4567"
+```
+
+### Database Traits
+
+```php
+use CompanyName\Microservices\Database\Traits\HasUuid;
+use CompanyName\Microservices\Database\Traits\HasMetadata;
+
+class User extends Model
+{
+    use HasUuid, HasMetadata;
+
+    protected $fillable = ['name', 'email', 'metadata'];
+}
+
+// Usage
+$user = User::create([
+    'name' => 'John Doe',
+    'email' => 'john@example.com',
+    'metadata' => ['preferences' => ['theme' => 'dark']]
+]);
+
+$user->addMetadata('last_login', now());
+$user->getMetadata('preferences.theme'); // 'dark'
+```
+
+### Repository Pattern
+
+```php
+use CompanyName\Microservices\Database\Repositories\AbstractRepository;
+
+class UserRepository extends AbstractRepository
+{
+    public function __construct(User $model)
+    {
+        parent::__construct($model);
+    }
+
+    public function findByEmail(string $email): ?User
+    {
+        return $this->findBy('email', $email);
+    }
+
+    public function getActiveUsers(): Collection
+    {
+        return $this->findManyBy('status', 'active');
+    }
+}
 ```
 
 ## Configuration
 
-### Environment Variables
+Publish the configuration file:
+
 ```bash
-# Database
-DB_CONNECTION=pgsql
-DB_HOST=postgres
-DB_DATABASE=user_service
-
-# Redis
-REDIS_HOST=redis
-
-# AWS S3
-AWS_ACCESS_KEY_ID=your-key
-AWS_SECRET_ACCESS_KEY=your-secret
-AWS_BUCKET=your-bucket
-
-# Elasticsearch
-ELASTICSEARCH_HOST=elasticsearch
-ELASTICSEARCH_PORT=9200
-
-# Service URLs
-API_GATEWAY_URL=http://api-gateway:8000
-AUTH_SERVICE_URL=http://auth-service:8001
+php artisan vendor:publish --tag=microservices-config
 ```
 
-## Installation
+Configure in `config/microservices.php`:
 
-1. **Install Dependencies**
-   ```bash
-   composer install
-   ```
+```php
+return [
+    'rabbitmq' => [
+        'host' => env('RABBITMQ_HOST', 'rabbitmq'),
+        'port' => env('RABBITMQ_PORT', 5672),
+        'user' => env('RABBITMQ_USER', 'guest'),
+        'password' => env('RABBITMQ_PASSWORD', 'guest'),
+    ],
+    
+    'services' => [
+        'auth_service_url' => env('AUTH_SERVICE_URL', 'http://auth-service:8001'),
+        'user_service_url' => env('USER_SERVICE_URL', 'http://user-service:8002'),
+    ],
+    
+    'metrics' => [
+        'redis_host' => env('METRICS_REDIS_HOST', 'redis'),
+        'redis_port' => env('METRICS_REDIS_PORT', 6379),
+    ],
+];
+```
 
-2. **Configure Environment**
-   ```bash
-   cp env.user-service .env
-   ```
+## Environment Variables
 
-3. **Run Migrations**
-   ```bash
-   php artisan migrate
-   ```
+```bash
+# RabbitMQ
+RABBITMQ_HOST=rabbitmq
+RABBITMQ_PORT=5672
+RABBITMQ_USER=guest
+RABBITMQ_PASSWORD=guest
 
-4. **Start Service**
-   ```bash
-   php artisan serve --port=8002
-   ```
+# Service URLs
+AUTH_SERVICE_URL=http://auth-service:8001
+USER_SERVICE_URL=http://user-service:8002
+ORDER_SERVICE_URL=http://order-service:8003
+
+# Metrics
+METRICS_REDIS_HOST=redis
+METRICS_REDIS_PORT=6379
+
+# HTTP Client
+HTTP_CLIENT_TIMEOUT=30
+HTTP_CLIENT_RETRY_ATTEMPTS=3
+HTTP_CLIENT_RETRY_DELAY=1000
+```
 
 ## Testing
 
 ```bash
-# Run all tests
-php artisan test
-
-# Run specific test suites
-php artisan test --testsuite=Unit
-php artisan test --testsuite=Feature
-```
-
-## Monitoring
-
-### Health Check
-```bash
-curl http://localhost:8002/health
-```
-
-### Metrics
-```bash
-curl http://localhost:8002/metrics
-```
-
-## Event Publishing
-
-The service publishes the following domain events:
-
-- **UserCreated** - When a new user is created
-- **UserUpdated** - When user profile is updated
-- **UserFollowed** - When a user follows another user
-- **AvatarUploaded** - When a user uploads an avatar
-- **UserVerified** - When a user completes verification
-
-## Integration
-
-### With Auth Service
-- Receives user creation events from Auth Service
-- Provides user profile data for authentication
-
-### With API Gateway
-- Registers with API Gateway for routing
-- Provides health check endpoints
-
-### With Elasticsearch
-- Indexes user data for search
-- Provides full-text search capabilities
-
-## Security
-
-- **Input Validation** - Comprehensive request validation
-- **File Upload Security** - Image type and size validation
-- **Rate Limiting** - API abuse prevention
-- **Authentication** - JWT token validation
-- **Authorization** - Role-based access control
-
-## Performance
-
-- **Database Indexing** - Optimized queries with proper indexes
-- **Caching** - Redis caching for frequently accessed data
-- **Image Optimization** - Automatic image compression and resizing
-- **Pagination** - Efficient data pagination
-- **Background Processing** - Async job processing
-
-## GDPR Compliance
-
-- **Data Export** - User data export functionality
-- **Data Deletion** - Soft delete with data retention policies
-- **Audit Logging** - Comprehensive activity tracking
-- **Privacy Controls** - User preference management
-
-## Development
-
-### Code Style
-- PSR-12 coding standards
-- Laravel best practices
-- DDD principles
-- Comprehensive documentation
-
-### Testing Strategy
-- Unit tests for domain logic
-- Feature tests for API endpoints
-- Integration tests for external services
-- End-to-end tests for workflows
-
-## Deployment
-
-### Docker
-```bash
-docker build -t user-service .
-docker run -p 8002:8002 user-service
-```
-
-### Kubernetes
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: user-service
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: user-service
-  template:
-    metadata:
-      labels:
-        app: user-service
-    spec:
-      containers:
-      - name: user-service
-        image: user-service:latest
-        ports:
-        - containerPort: 8002
+composer test
 ```
 
 ## Contributing
@@ -299,4 +316,4 @@ spec:
 
 ## License
 
-This project is licensed under the MIT License.
+This package is licensed under the MIT License.
